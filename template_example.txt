@@ -18,9 +18,9 @@
 		<b>&nbsp;Radio</b>: 98.7 FM, 107.1 FM, 710 AM, Sirius XM
 	</h4>
 
-	<h2>
-		LINKS:
-	</h2>
+	<h3>
+		<b>Links:</b>
+	</h3>
 
 	<p>
 		<b>Follow the Beat:</b><br>
@@ -638,7 +638,7 @@
 
 		<hr style="width:10%">
 	<h3>
-		QUOTE(S) TO NOTE:
+		<b>Quote(s) to Note:</b>
 	</h3>
 
 	<p>
@@ -650,7 +650,7 @@
 	</p>
 
 		<h3>
-		GIF to LOL:
+		<b>GIF to LOL:</b>
 	</h3>
 
 	<p>
