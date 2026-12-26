@@ -129,7 +129,7 @@ The IPS 5 editor has no "Source" button and strips custom classes and wrappers, 
 - **Web app:** click **Copy for Forum**, then paste into the forum editor.
 - **Command line:** each run also writes `<output name>_forum.html`. Open it in a browser, select all, copy, and paste into the forum editor.
 
-The template itself keeps its `data-gdt` tags and `gdtTable` columns, so existing templates still work; they are converted (columns to tables, lazy-loaded images to normal images) when the forum version is made.
+The template itself keeps its `data-gdt` tags and `gdtTable` columns, so existing templates still work; they are converted (columns to centred lines, lazy-loaded images to normal images) when the forum version is made.
 
 ## Template Format
 

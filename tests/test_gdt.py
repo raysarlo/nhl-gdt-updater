@@ -686,11 +686,14 @@ class ForumOutputTests(unittest.TestCase):
         for leftover in ("<div", "<span", "class=", "data-", "spacer.png", "&nbsp;", "\xa0", "***UPDATE"):
             self.assertNotIn(leftover, self.html)
 
-    def test_columns_become_aligned_table_rows(self):
-        self.assertEqual(self.html.count("<table>"), 8)  # 4 per team
-        self.assertIn("<tr><td><p><strong>RECORD:</strong></p></td>"
-                      "<td><p>12-9-2 (<strong>26 Points</strong>)</p></td></tr>", self.html)
-        self.assertIn("<tr><td><p><strong>GS:</strong></p></td><td><p>14</p></td></tr>", self.html)
+    def test_columns_become_centred_lines(self):
+        self.assertNotIn("<table", self.html)  # the forum shrinks and left-aligns tables
+        self.assertIn('<p style="text-align: center;"><strong>RECORD:</strong> 12-9-2 (<strong>26 Points</strong>)'
+                      '<br><strong>POSITION:</strong> 3rd — Metropolitan<br>', self.html)
+        self.assertIn("<strong>GS:</strong> 14<br>", self.html)
+
+    def test_blank_line_between_forwards_and_defense(self):
+        self.assertIn("Glenn Gawdin / Max Sasson / Matt Rempe<br><br>Vladislav Gavrikov / Adam Fox", self.html)
 
     def test_images_use_real_addresses(self):
         sources = re.findall(r'<img src="([^"]+)"', self.html)
@@ -705,11 +708,10 @@ class ForumOutputTests(unittest.TestCase):
         self.assertIn('<a href="https://www.nhl.com/gamecenter/nyr-vs-buf/2026/11/25/2026020387">', self.html)
         self.assertEqual(self.html.count("<hr>"), 3)
 
-    def test_blank_value_keeps_rows_aligned(self):
+    def test_blank_value_stays_with_its_label(self):
         out = gdt.to_forum_html('<div class="gdtTable"><div class="gdtLeft"><p>A</p><p>B</p></div>'
                                 '<div class="gdtRight"><p>&nbsp;</p><p>2 &lt; 3</p></div></div>')
-        self.assertIn("<td><p>A</p></td><td><p></p></td>", out)
-        self.assertIn("<td><p>B</p></td><td><p>2 &lt; 3</p></td>", out)
+        self.assertIn(">A<br>B 2 &lt; 3</p>", out)
 
 
 if __name__ == "__main__":

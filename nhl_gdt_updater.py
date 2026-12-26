@@ -1490,7 +1490,9 @@ class _ForumConverter(HTMLParser):
 
     The IPS 5 editor (Tiptap) has no source mode and drops markup it doesn't know:
     wrapper <div>s, custom classes, data-* attributes and lazy-loaded images.
-      - gdtLeft/gdtRight columns  ->  a real two-column table
+      - gdtLeft/gdtRight columns  ->  centred "LABEL: value" lines (the forum shrinks tables
+        to their content and pins them left)
+      - neighbouring paragraphs  ->  one paragraph with a blank line (the forum shows no gap)
       - data-src placeholder images  ->  plain images with their real address
       - <b>/<i>, spacer paragraphs, forum classes  ->  clean semantic HTML
     """
@@ -1522,7 +1524,7 @@ class _ForumConverter(HTMLParser):
         self.buffer, self.block = [], 'p'
         side = next((d for d in reversed(self.divs) if d in ('left', 'right')), None)
         if self.columns is not None and side:
-            # Blank cells are kept so labels and values stay on the same row
+            # Blank entries are kept so each value stays with its label
             if inner or self.in_paragraph:
                 self.columns[side].append(inner)
         elif re.sub(r'<(?!img\b)[^>]*>', '', inner).strip():
@@ -1575,7 +1577,7 @@ class _ForumConverter(HTMLParser):
         elif tag == 'div':
             self._flush()
             if self.divs and self.divs.pop() == 'table' and self.columns is not None:
-                self._emit_table()
+                self._emit_columns()
         elif any(source == tag for source, _ in self.inline):
             while True:
                 source, closing = self.inline.pop()
@@ -1586,20 +1588,28 @@ class _ForumConverter(HTMLParser):
     def handle_data(self, data):
         self.buffer.append(html_module.escape(data, quote=False))
 
-    def _emit_table(self):
+    def _emit_columns(self):
         left, right = self.columns['left'], self.columns['right']
         self.columns = None
         size = max(len(left), len(right))
         left += [''] * (size - len(left))
         right += [''] * (size - len(right))
-        rows = [f'<tr><td><p>{a}</p></td><td><p>{b}</p></td></tr>' for a, b in zip(left, right)]
-        if rows:
-            self.out.append('<table><tbody>\n' + '\n'.join(rows) + '\n</tbody></table>')
+        lines = [f'{label} {value}'.strip() for label, value in zip(left, right)]
+        if any(lines):
+            self.out.append(f'<p{self.CENTER}>' + '<br>'.join(lines) + '</p>')
 
     def result(self):
         self.close()
         self._flush()
-        return '\n'.join(self.out) + '\n'
+        start, end = f'<p{self.CENTER}>', '</p>'
+        merged = []
+        for block in self.out:
+            if (merged and block.startswith(start) and merged[-1].startswith(start)
+                    and '<img ' not in block + merged[-1]):
+                merged[-1] = merged[-1][:-len(end)] + '<br><br>' + block[len(start):]
+            else:
+                merged.append(block)
+        return '\n'.join(merged) + '\n'
 
 
 def to_forum_html(filled_template):
