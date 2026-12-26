@@ -691,7 +691,7 @@ class ForumOutputTests(unittest.TestCase):
         cls.html = gdt.to_forum_html(filled)
 
     def test_nothing_the_editor_would_strip(self):
-        for leftover in ("<div", "<span", "class=", "data-", "spacer.png", "&nbsp;", "\xa0", "***UPDATE"):
+        for leftover in ("<div", "class=", "data-", "spacer.png", "&nbsp;", "\xa0", "***UPDATE"):
             self.assertNotIn(leftover, self.html)
 
     def test_columns_become_centred_lines(self):
@@ -703,6 +703,16 @@ class ForumOutputTests(unittest.TestCase):
     def test_blank_line_between_forwards_and_defense(self):
         self.assertIn("Glenn Gawdin / Max Sasson / Matt Rempe<br><br>Vladislav Gavrikov / Adam Fox", self.html)
 
+    def test_blank_line_before_each_section(self):
+        blank = '<p style="text-align: center;"></p>\n'
+        for title in ("Team Statistics:", "Team Leaders:", "Starting Lineup:^", "Starting Goaltender:",
+                      "Injuries, Suspensions, &amp; Scratches:"):
+            heading = f'<h3 style="text-align: center;"><strong>{title}</strong></h3>'
+            self.assertEqual(self.html.count(heading), 2, title)
+            self.assertEqual(self.html.count(blank + heading), 2, title)
+        self.assertIn(blank + '<h3 style="text-align: center;"><strong>GIF to LOL:</strong></h3>', self.html)
+        self.assertIn('<hr>\n<h3 style="text-align: center;"><strong>Quote(s) to Note:</strong></h3>', self.html)
+
     def test_images_use_real_addresses(self):
         sources = re.findall(r'<img src="([^"]+)"', self.html)
         self.assertEqual(len(sources), 5)  # banner + 2 logos per team
@@ -712,7 +722,7 @@ class ForumOutputTests(unittest.TestCase):
     def test_text_content_survives(self):
         self.assertIn("REGULAR SEASON GAME #3 — 11/25/26</h3>", self.html)
         self.assertIn("Gabriel Perreault / Mika Zibanejad / Alexis Lafrenière<br>", self.html)
-        self.assertIn("Igor Shesterkin <strong>[IR]</strong> — Knee", self.html)
+        self.assertIn("Igor Shesterkin <strong><span style=\"color: #e00000;\">[IR]</span></strong> — Knee", self.html)
         self.assertIn('<a href="https://www.nhl.com/gamecenter/nyr-vs-buf/2026/11/25/2026020387">', self.html)
         self.assertEqual(self.html.count("<hr>"), 3)
 

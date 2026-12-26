@@ -638,7 +638,7 @@
 
 		<hr style="width:10%">
 	<h3>
-		QUOTE(S) TO NOTE:
+		<b>Quote(s) to Note:</b>
 	</h3>
 
 	<p>
@@ -650,7 +650,7 @@
 	</p>
 
 		<h3>
-		GIF to LOL:
+		<b>GIF to LOL:</b>
 	</h3>
 
 	<p>

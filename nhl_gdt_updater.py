@@ -1515,6 +1515,7 @@ class _ForumConverter(HTMLParser):
     BLOCKS = {'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'}
     INLINE = {'b': 'strong', 'strong': 'strong', 'i': 'em', 'em': 'em', 'u': 'u', 's': 's'}
     CENTER = ' style="text-align: center;"'
+    ALERT = '<strong><span style="color: #e00000;">'
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -1580,11 +1581,11 @@ class _ForumConverter(HTMLParser):
             self.buffer.append(f'<{self.INLINE[tag]}>')
             self.inline.append((tag, f'</{self.INLINE[tag]}>'))
         elif tag == 'span':
-            # Injury status tags were coloured by the forum's old stylesheet
+            # Injury status tags were coloured by the forum's old stylesheet; use inline red instead
             alert = 'gdtAlert' in (attrs.get('class') or '').split()
             if alert:
-                self.buffer.append('<strong>')
-            self.inline.append((tag, '</strong>' if alert else ''))
+                self.buffer.append(self.ALERT)
+            self.inline.append((tag, '</span></strong>' if alert else ''))
 
     def handle_endtag(self, tag):
         if tag in self.BLOCKS:
@@ -1624,7 +1625,16 @@ class _ForumConverter(HTMLParser):
                 merged[-1] = merged[-1][:-len(end)] + '<br><br>' + block[len(start):]
             else:
                 merged.append(block)
-        return '\n'.join(merged) + '\n'
+
+        # Extra blank line before each section heading and divider, except right
+        # after a divider or logo, where the section has only just started
+        spaced = []
+        for block in merged:
+            if (spaced and block.startswith(('<h2', '<h3', '<hr'))
+                    and spaced[-1] != '<hr>' and '<img ' not in spaced[-1]):
+                spaced.append(f'<p{self.CENTER}></p>')
+            spaced.append(block)
+        return '\n'.join(spaced) + '\n'
 
 
 def to_forum_html(filled_template):
