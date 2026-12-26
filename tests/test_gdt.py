@@ -710,6 +710,7 @@ class ForumOutputTests(unittest.TestCase):
             heading = f'<h3 style="text-align: center;"><strong>{title}</strong></h3>'
             self.assertEqual(self.html.count(heading), 2, title)
             self.assertEqual(self.html.count(blank + heading), 2, title)
+        self.assertIn(blank + '<h3 style="text-align: center;"><strong>Links:</strong></h3>', self.html)
         self.assertIn(blank + '<h3 style="text-align: center;"><strong>GIF to LOL:</strong></h3>', self.html)
         self.assertIn('<hr>\n<h3 style="text-align: center;"><strong>Quote(s) to Note:</strong></h3>', self.html)
 
