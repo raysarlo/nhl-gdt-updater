@@ -321,7 +321,8 @@
                 <ol>
                     <li>Select the opponent team from the dropdown</li>
                     <li>Click "Generate GDT" to fetch current stats</li>
-                    <li>Copy the HTML output to your forum post</li>
+                    <li>Click "Copy for Forum" and paste (Ctrl+V / Cmd+V) straight into the forum editor</li>
+                    <li>If the forum offers to paste as plain text or keep formatting, keep the formatting</li>
                 </ol>
             </div>
 
@@ -380,13 +381,13 @@
             </div>
 
             <div class="output-container">
-                <label for="output">HTML Output (copy this):</label>
+                <label for="output">HTML source (for reference; the forum editor needs the Copy for Forum button):</label>
                 <textarea id="output" readonly></textarea>
             </div>
 
             <div class="btn-group" style="margin-top: 16px;">
                 <button type="button" class="btn btn-success" id="copyBtn">
-                    Copy to Clipboard
+                    Copy for Forum
                 </button>
                 <button type="button" class="btn btn-secondary" id="downloadBtn">
                     Download HTML
@@ -483,20 +484,47 @@
             }
         });
 
+        // The IPS 5 editor has no source mode, so copy formatted content (text/html).
+        // Copying the source as plain text would paste as literal tags.
         copyBtn.addEventListener('click', async () => {
             try {
-                await navigator.clipboard.writeText(output.value);
-                showCopyFeedback();
+                await navigator.clipboard.write([new ClipboardItem({
+                    'text/html': new Blob([output.value], { type: 'text/html' }),
+                    'text/plain': new Blob([plainText(output.value)], { type: 'text/plain' }),
+                })]);
+                showCopyFeedback('Copied! Now paste into the forum editor.');
             } catch (err) {
-                // Fallback for older browsers
-                output.select();
-                document.execCommand('copy');
-                showCopyFeedback();
+                const copied = copyFormattedFallback(output.value);
+                showCopyFeedback(copied ? 'Copied! Now paste into the forum editor.'
+                                        : 'Copy failed. Use Download, open the file, then select all and copy.');
             }
         });
 
+        function plainText(html) {
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            doc.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
+            return doc.body.textContent.trim();
+        }
+
+        // Older browsers: supply both formats through the copy event
+        function copyFormattedFallback(html) {
+            let handled = false;
+            const onCopy = (e) => {
+                e.clipboardData.setData('text/html', html);
+                e.clipboardData.setData('text/plain', plainText(html));
+                e.preventDefault();
+                handled = true;
+            };
+            document.addEventListener('copy', onCopy);
+            output.select();
+            const ok = document.execCommand('copy');
+            document.removeEventListener('copy', onCopy);
+            return ok && handled;
+        }
+
         downloadBtn.addEventListener('click', () => {
-            const blob = new Blob([output.value], { type: 'text/html' });
+            const page = `<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><title>Game Day Thread</title></head>\n<body>\n${output.value}</body></html>\n`;
+            const blob = new Blob([page], { type: 'text/html' });
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
@@ -507,11 +535,12 @@
             URL.revokeObjectURL(url);
         });
 
-        function showCopyFeedback() {
+        function showCopyFeedback(message) {
+            copyFeedback.textContent = message;
             copyFeedback.classList.add('show');
             setTimeout(() => {
                 copyFeedback.classList.remove('show');
-            }, 2000);
+            }, 4000);
         }
     </script>
 </body>

@@ -14,6 +14,7 @@ from flask_limiter.util import get_remote_address
 # Import the core GDT functionality
 from nhl_gdt_updater import (
     get_team_abbrev,
+    to_forum_html,
     update_template,
     TEAM_FULL_NAMES,
 )
@@ -115,7 +116,7 @@ def generate():
 
         return jsonify({
             'success': True,
-            'html': result,
+            'html': to_forum_html(result),
             'opponent': opponent_name,
             'notes': notes,
         })

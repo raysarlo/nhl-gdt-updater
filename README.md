@@ -122,6 +122,15 @@ All 32 NHL teams are supported via full name, city, nickname, or 3-letter abbrev
 | Central | CHI, COL, DAL, MIN, NSH, STL, UTA (Mammoth), WPG |
 | Pacific | ANA, CGY, EDM, LAK, SJS, SEA, VAN, VGK |
 
+## Posting to the forum (Invision Community 5)
+
+The IPS 5 editor has no "Source" button and strips custom classes and wrappers, so the finished thread is pasted as formatted content, not as HTML code:
+
+- **Web app:** click **Copy for Forum**, then paste into the forum editor.
+- **Command line:** each run also writes `<output name>_forum.html`. Open it in a browser, select all, copy, and paste into the forum editor.
+
+The template itself keeps its `data-gdt` tags and `gdtTable` columns, so existing templates still work; they are converted (columns to tables, lazy-loaded images to normal images) when the forum version is made.
+
 ## Template Format
 
 The tool expects an HTML template with specific `data-gdt` attributes for the fields to update. See `template_example.txt` for the expected format.

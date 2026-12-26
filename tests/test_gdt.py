@@ -7,6 +7,7 @@ The shift chart and box score fixtures are real NHL API data (CAR @ NYR, 2026-11
 import json
 import logging
 import os
+import re
 import sys
 import unittest
 
@@ -671,6 +672,44 @@ class TemplateRobustnessTests(unittest.TestCase):
         out = gdt.render_lineup(read_template(), self.LINEUP)  # first section only (count=1 semantics)
         self.assertEqual(out.count("A One / B Two / C Three"), 1)
         self.assertEqual(out.count("LW1 / C1 / RW1"), 1)  # opponent section untouched
+
+
+class ForumOutputTests(unittest.TestCase):
+    """Output must only use markup the IPS 5 (Tiptap) editor keeps."""
+
+    @classmethod
+    def setUpClass(cls):
+        filled = gdt.update_template(read_template(), "BUF", notes=[], http=FakeHttp())
+        cls.html = gdt.to_forum_html(filled)
+
+    def test_nothing_the_editor_would_strip(self):
+        for leftover in ("<div", "<span", "class=", "data-", "spacer.png", "&nbsp;", "\xa0", "***UPDATE"):
+            self.assertNotIn(leftover, self.html)
+
+    def test_columns_become_aligned_table_rows(self):
+        self.assertEqual(self.html.count("<table>"), 8)  # 4 per team
+        self.assertIn("<tr><td><p><strong>RECORD:</strong></p></td>"
+                      "<td><p>12-9-2 (<strong>26 Points</strong>)</p></td></tr>", self.html)
+        self.assertIn("<tr><td><p><strong>GS:</strong></p></td><td><p>14</p></td></tr>", self.html)
+
+    def test_images_use_real_addresses(self):
+        sources = re.findall(r'<img src="([^"]+)"', self.html)
+        self.assertEqual(len(sources), 5)  # banner + 2 logos per team
+        self.assertTrue(all(s.startswith("https://") for s in sources), sources)
+        self.assertEqual(sum("gdt-logos-buf" in s for s in sources), 2)
+
+    def test_text_content_survives(self):
+        self.assertIn("REGULAR SEASON GAME #3 — 11/25/26</h3>", self.html)
+        self.assertIn("Gabriel Perreault / Mika Zibanejad / Alexis Lafrenière<br>", self.html)
+        self.assertIn("Igor Shesterkin <strong>[IR]</strong> — Knee", self.html)
+        self.assertIn('<a href="https://www.nhl.com/gamecenter/nyr-vs-buf/2026/11/25/2026020387">', self.html)
+        self.assertEqual(self.html.count("<hr>"), 3)
+
+    def test_blank_value_keeps_rows_aligned(self):
+        out = gdt.to_forum_html('<div class="gdtTable"><div class="gdtLeft"><p>A</p><p>B</p></div>'
+                                '<div class="gdtRight"><p>&nbsp;</p><p>2 &lt; 3</p></div></div>')
+        self.assertIn("<td><p>A</p></td><td><p></p></td>", out)
+        self.assertIn("<td><p>B</p></td><td><p>2 &lt; 3</p></td>", out)
 
 
 if __name__ == "__main__":
