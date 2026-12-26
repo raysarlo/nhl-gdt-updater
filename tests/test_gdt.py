@@ -178,11 +178,10 @@ class FakeHttp:
                          divisionName="Atlantic", divisionSequence=6, streakCode="W", streakCount=2),
                 standing("MTL", goalDifferential=20, goalFor=90),
             ]},
-            (f"{gdt.NHL_STATS_API}/team/summary?cayenneExp=gameTypeId=2%20and%20seasonId=20262027"): {"data": [
-                {"teamFullName": "New York Rangers", "powerPlayPct": 0.212121, "penaltyKillPct": 0.9},
-                {"teamFullName": "Buffalo Sabres", "powerPlayPct": 0.25, "penaltyKillPct": 0.78},
-                {"teamFullName": "Montréal Canadiens", "powerPlayPct": 0.142857, "penaltyKillPct": 0.804598},
-            ]},
+            f"{gdt.NHL_API}/gamecenter/2026020387/right-rail": {"teamSeasonStats": {
+                "contextLabel": "regular_season", "contextSeason": 20262027,
+                "awayTeam": {"ppPctg": 0.212121, "ppPctgRank": 2, "pkPctg": 0.9, "pkPctgRank": 1},
+                "homeTeam": {"ppPctg": 0.25, "ppPctgRank": 1, "pkPctg": 0.78, "pkPctgRank": 3}}},
             f"{gdt.NHL_API}/club-stats/NYR/now": NYR_CLUB_STATS,
             f"{gdt.NHL_API}/club-stats/BUF/now": BUF_CLUB_STATS,
             f"{gdt.NHL_API}/gamecenter/2026020373/boxscore": nyr_last,
@@ -381,13 +380,22 @@ class InjuryAndStatsTests(unittest.TestCase):
         self.assertEqual(injuries[2], {"name": "Joe Veleno", "status": "DTD", "detail": "Undisclosed"})
         self.assertEqual(gdt.parse_espn_injuries(ESPN_INJURIES, "BUF"), [])
 
-    def test_montreal_special_teams_found_despite_accent(self):
+    def test_special_teams_from_next_game_preview(self):
         http = FakeHttp()
-        standings = http.routes[f"{gdt.NHL_API}/standings/now"]["standings"]
-        stats = gdt.get_team_stats(http, "MTL", standings)
-        self.assertEqual(stats["pp_pct"], 14.3)
-        self.assertEqual(stats["pp_rank"], 3)
-        self.assertEqual(stats["diff_rank"], 1)
+        self.assertEqual(gdt.get_special_teams(http, "NYR", NYR_SCHEDULE["games"], 20262027),
+                         {"pp_pct": 21.2, "pp_rank": 2, "pk_pct": 90.0, "pk_rank": 1})
+        self.assertEqual(gdt.get_special_teams(http, "BUF", BUF_SCHEDULE["games"], 20262027)["pk_pct"], 78.0)
+        self.assertIsNone(gdt.get_special_teams(http, "NYR", NYR_SCHEDULE["games"], 20272028))  # other season
+        self.assertIsNone(gdt.get_special_teams(http, "NYR", [], 20262027))
+
+    def test_missing_special_teams_shows_na_and_a_note(self):
+        http, notes = FakeHttp(), []
+        del http.routes[f"{gdt.NHL_API}/gamecenter/2026020387/right-rail"]
+        html = gdt.update_template(read_template(), "BUF", notes=notes, http=http)
+        nyr, _ = team_sections(html)
+        self.assertRegex(nyr, r'UPDATE PP%\*\*\*">\s*N/A\s*</p>')
+        self.assertNotIn("0.0%", html)
+        self.assertEqual(sum("PP% and PK%" in n for n in notes), 2)
 
     def test_toi_leader_needs_enough_games(self):
         leaders = gdt.get_team_leaders(NYR_CLUB_STATS, team_games_played=23)

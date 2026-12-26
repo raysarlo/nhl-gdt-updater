@@ -9,7 +9,7 @@ Example: python nhl_gdt_updater.py "Sabres" --file "GDT Test.txt"
 
 Data sources (in priority order, each step falls back to the next):
   Schedule, standings, stats, leaders, goalie stats ... NHL API (api-web.nhle.com)
-  PP% / PK% .......................................... NHL Stats API (api.nhle.com)
+  PP% / PK% .......................................... NHL API preview of the team's next game
   Line combinations ... DailyFaceoff page JSON  ->  derived from NHL shift charts
                         of the team's most recent game
   Starting goalie ..... DailyFaceoff "Confirmed"/"Likely"  ->  rule-based projection
@@ -518,7 +518,34 @@ def get_club_stats(http, team_abbrev):
     return http.get_json(f"{NHL_API}/club-stats/{team_abbrev}/now") or {}
 
 
-def get_team_stats(http, team_abbrev, standings, game_type=2):
+def get_special_teams(http, team_abbrev, schedule, season_id=None):
+    """Season PP% / PK% and league ranks, or None.
+
+    The NHL Stats API stopped serving season team summaries (HTTP 400, seen
+    December 2026), so this reads the preview data for the team's next game.
+    That data is only there until the game starts, hence FUT/PRE.
+    """
+    game = next((g for g in schedule if g.get('gameState') in ('FUT', 'PRE')
+                 and team_abbrev in _game_teams(g)), None)
+    if not game:
+        return None
+    data = http.get_json(f"{NHL_API}/gamecenter/{game['id']}/right-rail") or {}
+    season = data.get('teamSeasonStats') or {}
+    if season_id and season.get('contextSeason') not in (None, season_id):
+        return None  # e.g. last season's numbers before opening night
+    side = 'awayTeam' if _game_teams(game)[0] == team_abbrev else 'homeTeam'
+    mine = season.get(side) or {}
+    if mine.get('ppPctg') is None or mine.get('pkPctg') is None:
+        return None
+    return {
+        'pp_pct': round(mine['ppPctg'] * 100, 1),
+        'pp_rank': mine.get('ppPctgRank'),
+        'pk_pct': round(mine['pkPctg'] * 100, 1),
+        'pk_rank': mine.get('pkPctgRank'),
+    }
+
+
+def get_team_stats(http, team_abbrev, standings, schedule=(), notes=None):
     """Goal differential, GF/GP, GA/GP, PP%, PK% with league ranks."""
     team_data = find_team_standing(standings, team_abbrev)
     if not team_data:
@@ -536,22 +563,11 @@ def get_team_stats(http, team_abbrev, standings, game_type=2):
     gf_rank = 1 + sum(1 for t in standings if per_game(t, 'goalFor') > gf_per_game)
     ga_rank = 1 + sum(1 for t in standings if per_game(t, 'goalAgainst') < ga_per_game)
 
-    pp_pct = pk_pct = 0.0
-    pp_rank = pk_rank = None
-    season_id = team_data.get('seasonId')
-    if season_id:
-        url = (f"{NHL_STATS_API}/team/summary?cayenneExp="
-               f"gameTypeId={game_type}%20and%20seasonId={season_id}")
-        summary = (http.get_json(url) or {}).get('data') or []
-        target = normalize_name(TEAM_FULL_NAMES.get(team_abbrev, ''))
-        mine = next((s for s in summary if normalize_name(s.get('teamFullName')) == target), None)
-        if mine:
-            pp_pct = (mine.get('powerPlayPct') or 0) * 100
-            pk_pct = (mine.get('penaltyKillPct') or 0) * 100
-            pp_rank = 1 + sum(1 for s in summary if (s.get('powerPlayPct') or 0) * 100 > pp_pct)
-            pk_rank = 1 + sum(1 for s in summary if (s.get('penaltyKillPct') or 0) * 100 > pk_pct)
-        else:
-            log.warning("No special-teams stats found for %s", team_abbrev)
+    special = get_special_teams(http, team_abbrev, schedule, team_data.get('seasonId'))
+    if not special:
+        add_note(notes, f"Could not get PP% and PK% for {TEAM_FULL_NAMES.get(team_abbrev, team_abbrev)}; "
+                        "shown as N/A, fill them in by hand")
+        special = {'pp_pct': None, 'pp_rank': None, 'pk_pct': None, 'pk_rank': None}
 
     return {
         'diff': diff,
@@ -560,10 +576,7 @@ def get_team_stats(http, team_abbrev, standings, game_type=2):
         'gf_rank': gf_rank,
         'ga_per_game': round(ga_per_game, 2),
         'ga_rank': ga_rank,
-        'pp_pct': round(pp_pct, 1),
-        'pp_rank': pp_rank,
-        'pk_pct': round(pk_pct, 1),
-        'pk_rank': pk_rank,
+        **special,
     }
 
 
@@ -1195,14 +1208,13 @@ def get_line_combinations(http, team_abbrev, schedule, club_stats, game_date=Non
 def gather_team_data(http, team_abbrev, standings, game_info=None, notes=None):
     """Fetch everything needed for one team's section of the GDT."""
     log.info("Fetching data for %s...", team_abbrev)
-    game_type = (game_info or {}).get('game_type', 2)
     game_date = (game_info or {}).get('eastern_date')
 
     standing = find_team_standing(standings, team_abbrev)
-    stats = get_team_stats(http, team_abbrev, standings, game_type) if standing else None
+    schedule = get_season_schedule(http, team_abbrev)
+    stats = get_team_stats(http, team_abbrev, standings, schedule, notes) if standing else None
     club_stats = get_club_stats(http, team_abbrev)
     leaders = get_team_leaders(club_stats, (standing or {}).get('gamesPlayed', 0))
-    schedule = get_season_schedule(http, team_abbrev)
 
     lineup, lines_source = get_line_combinations(http, team_abbrev, schedule, club_stats, game_date, notes)
 
@@ -1391,13 +1403,16 @@ def update_team_section(content, team, is_first_team=True):
     if stats:
         def rank(r):
             return f" ({ordinal(r)})" if r else ""
+
+        def percent(value, value_rank):
+            return "N/A" if value is None else f"{value}%{rank(value_rank)}"
         diff_str = f"+{stats['diff']}" if stats['diff'] > 0 else str(stats['diff'])
         fields += [
             (team_tag + r'DIFF', f"{diff_str}{rank(stats['diff_rank'])}"),
             (r'GF/GP', f"{stats['gf_per_game']:.2f}{rank(stats['gf_rank'])}"),
             (r'GA/GP', f"{stats['ga_per_game']:.2f}{rank(stats['ga_rank'])}"),
-            (r'PP%', f"{stats['pp_pct']}%{rank(stats['pp_rank'])}"),
-            (r'PK%', f"{stats['pk_pct']}%{rank(stats['pk_rank'])}"),
+            (r'PP%', percent(stats['pp_pct'], stats['pp_rank'])),
+            (r'PK%', percent(stats['pk_pct'], stats['pk_rank'])),
         ]
 
     leaders = team.get('leaders') or {}
