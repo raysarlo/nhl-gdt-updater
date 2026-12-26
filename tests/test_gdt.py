@@ -178,11 +178,10 @@ class FakeHttp:
                          divisionName="Atlantic", divisionSequence=6, streakCode="W", streakCount=2),
                 standing("MTL", goalDifferential=20, goalFor=90),
             ]},
-            (f"{gdt.NHL_STATS_API}/team/summary?cayenneExp=gameTypeId=2%20and%20seasonId=20262027"): {"data": [
-                {"teamFullName": "New York Rangers", "powerPlayPct": 0.212121, "penaltyKillPct": 0.9},
-                {"teamFullName": "Buffalo Sabres", "powerPlayPct": 0.25, "penaltyKillPct": 0.78},
-                {"teamFullName": "Montréal Canadiens", "powerPlayPct": 0.142857, "penaltyKillPct": 0.804598},
-            ]},
+            f"{gdt.NHL_API}/gamecenter/2026020387/right-rail": {"teamSeasonStats": {
+                "contextLabel": "regular_season", "contextSeason": 20262027,
+                "awayTeam": {"ppPctg": 0.212121, "ppPctgRank": 2, "pkPctg": 0.9, "pkPctgRank": 1},
+                "homeTeam": {"ppPctg": 0.25, "ppPctgRank": 1, "pkPctg": 0.78, "pkPctgRank": 3}}},
             f"{gdt.NHL_API}/club-stats/NYR/now": NYR_CLUB_STATS,
             f"{gdt.NHL_API}/club-stats/BUF/now": BUF_CLUB_STATS,
             f"{gdt.NHL_API}/gamecenter/2026020373/boxscore": nyr_last,
@@ -381,13 +380,22 @@ class InjuryAndStatsTests(unittest.TestCase):
         self.assertEqual(injuries[2], {"name": "Joe Veleno", "status": "DTD", "detail": "Undisclosed"})
         self.assertEqual(gdt.parse_espn_injuries(ESPN_INJURIES, "BUF"), [])
 
-    def test_montreal_special_teams_found_despite_accent(self):
+    def test_special_teams_from_next_game_preview(self):
         http = FakeHttp()
-        standings = http.routes[f"{gdt.NHL_API}/standings/now"]["standings"]
-        stats = gdt.get_team_stats(http, "MTL", standings)
-        self.assertEqual(stats["pp_pct"], 14.3)
-        self.assertEqual(stats["pp_rank"], 3)
-        self.assertEqual(stats["diff_rank"], 1)
+        self.assertEqual(gdt.get_special_teams(http, "NYR", NYR_SCHEDULE["games"], 20262027),
+                         {"pp_pct": 21.2, "pp_rank": 2, "pk_pct": 90.0, "pk_rank": 1})
+        self.assertEqual(gdt.get_special_teams(http, "BUF", BUF_SCHEDULE["games"], 20262027)["pk_pct"], 78.0)
+        self.assertIsNone(gdt.get_special_teams(http, "NYR", NYR_SCHEDULE["games"], 20272028))  # other season
+        self.assertIsNone(gdt.get_special_teams(http, "NYR", [], 20262027))
+
+    def test_missing_special_teams_shows_na_and_a_note(self):
+        http, notes = FakeHttp(), []
+        del http.routes[f"{gdt.NHL_API}/gamecenter/2026020387/right-rail"]
+        html = gdt.update_template(read_template(), "BUF", notes=notes, http=http)
+        nyr, _ = team_sections(html)
+        self.assertRegex(nyr, r'UPDATE PP%\*\*\*">\s*N/A\s*</p>')
+        self.assertNotIn("0.0%", html)
+        self.assertEqual(sum("PP% and PK%" in n for n in notes), 2)
 
     def test_toi_leader_needs_enough_games(self):
         leaders = gdt.get_team_leaders(NYR_CLUB_STATS, team_games_played=23)
@@ -686,11 +694,14 @@ class ForumOutputTests(unittest.TestCase):
         for leftover in ("<div", "<span", "class=", "data-", "spacer.png", "&nbsp;", "\xa0", "***UPDATE"):
             self.assertNotIn(leftover, self.html)
 
-    def test_columns_become_aligned_table_rows(self):
-        self.assertEqual(self.html.count("<table>"), 8)  # 4 per team
-        self.assertIn("<tr><td><p><strong>RECORD:</strong></p></td>"
-                      "<td><p>12-9-2 (<strong>26 Points</strong>)</p></td></tr>", self.html)
-        self.assertIn("<tr><td><p><strong>GS:</strong></p></td><td><p>14</p></td></tr>", self.html)
+    def test_columns_become_centred_lines(self):
+        self.assertNotIn("<table", self.html)  # the forum shrinks and left-aligns tables
+        self.assertIn('<p style="text-align: center;"><strong>RECORD:</strong> 12-9-2 (<strong>26 Points</strong>)'
+                      '<br><strong>POSITION:</strong> 3rd — Metropolitan<br>', self.html)
+        self.assertIn("<strong>GS:</strong> 14<br>", self.html)
+
+    def test_blank_line_between_forwards_and_defense(self):
+        self.assertIn("Glenn Gawdin / Max Sasson / Matt Rempe<br><br>Vladislav Gavrikov / Adam Fox", self.html)
 
     def test_images_use_real_addresses(self):
         sources = re.findall(r'<img src="([^"]+)"', self.html)
@@ -705,11 +716,10 @@ class ForumOutputTests(unittest.TestCase):
         self.assertIn('<a href="https://www.nhl.com/gamecenter/nyr-vs-buf/2026/11/25/2026020387">', self.html)
         self.assertEqual(self.html.count("<hr>"), 3)
 
-    def test_blank_value_keeps_rows_aligned(self):
+    def test_blank_value_stays_with_its_label(self):
         out = gdt.to_forum_html('<div class="gdtTable"><div class="gdtLeft"><p>A</p><p>B</p></div>'
                                 '<div class="gdtRight"><p>&nbsp;</p><p>2 &lt; 3</p></div></div>')
-        self.assertIn("<td><p>A</p></td><td><p></p></td>", out)
-        self.assertIn("<td><p>B</p></td><td><p>2 &lt; 3</p></td>", out)
+        self.assertIn(">A<br>B 2 &lt; 3</p>", out)
 
 
 if __name__ == "__main__":

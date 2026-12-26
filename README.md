@@ -129,7 +129,7 @@ The IPS 5 editor has no "Source" button and strips custom classes and wrappers, 
 - **Web app:** click **Copy for Forum**, then paste into the forum editor.
 - **Command line:** each run also writes `<output name>_forum.html`. Open it in a browser, select all, copy, and paste into the forum editor.
 
-The template itself keeps its `data-gdt` tags and `gdtTable` columns, so existing templates still work; they are converted (columns to tables, lazy-loaded images to normal images) when the forum version is made.
+The template itself keeps its `data-gdt` tags and `gdtTable` columns, so existing templates still work; they are converted (columns to centred lines, lazy-loaded images to normal images) when the forum version is made.
 
 ## Template Format
 
@@ -183,7 +183,7 @@ The template should have two team sections separated by `<hr>` tags:
 |------|----------------|----------|
 | Game Schedule & Broadcasts | [NHL API](https://api-web.nhle.com) (team season schedule) | — |
 | Standings, Stats, Leaders, Goalie Stats | [NHL API](https://api-web.nhle.com) | — |
-| PP% & PK% Rankings | [NHL Stats API](https://api.nhle.com/stats) | — |
+| PP% & PK% Rankings | NHL API (preview data for the team's next game) | N/A, with a note |
 | Line Combinations | [DailyFaceoff](https://www.dailyfaceoff.com) (data embedded in the team page) | Rebuilt from NHL shift charts of the team's last game |
 | Starting Goalie | [DailyFaceoff starting goalies](https://www.dailyfaceoff.com/starting-goalies/) (Confirmed/Likely) | [RotoWire lineups](https://www.rotowire.com/hockey/nhl-lineups.php) (game-day only), then a rule-based projection from NHL box scores |
 | Injuries | [ESPN injuries API](https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/injuries) | DailyFaceoff injured list |
