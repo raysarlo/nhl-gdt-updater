@@ -32,6 +32,7 @@ import time
 import unicodedata
 import zlib
 from datetime import date, datetime, timedelta
+from html.parser import HTMLParser
 from itertools import combinations, permutations
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -1481,6 +1482,140 @@ def update_template(template_content, opponent_abbrev, notes=None, http=None):
 
 
 # ---------------------------------------------------------------------------
+# Forum output (Invision Community 5)
+# ---------------------------------------------------------------------------
+
+class _ForumConverter(HTMLParser):
+    """Rebuild a filled-in template using only markup the IPS 5 editor understands.
+
+    The IPS 5 editor (Tiptap) has no source mode and drops markup it doesn't know:
+    wrapper <div>s, custom classes, data-* attributes and lazy-loaded images.
+      - gdtLeft/gdtRight columns  ->  a real two-column table
+      - data-src placeholder images  ->  plain images with their real address
+      - <b>/<i>, spacer paragraphs, forum classes  ->  clean semantic HTML
+    """
+
+    BLOCKS = {'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'}
+    INLINE = {'b': 'strong', 'strong': 'strong', 'i': 'em', 'em': 'em', 'u': 'u', 's': 's'}
+    CENTER = ' style="text-align: center;"'
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.out = []
+        self.block = 'p'      # tag the current text belongs to
+        self.buffer = []      # inline HTML collected for the current block
+        self.inline = []      # closing tags of the open inline elements: (source tag, closing HTML)
+        self.divs = []        # role of each open <div>: 'table', 'left', 'right' or None
+        self.in_paragraph = False
+        self.columns = None   # {'left': [...], 'right': [...]} while inside a gdtTable
+
+    def _flush(self):
+        """Finish the current block, dropping it if it has no visible content."""
+        for _, closing in reversed(self.inline):
+            self.buffer.append(closing)
+        self.inline = []
+        inner = re.sub(r'[ \t\r\n\xa0]+', ' ', ''.join(self.buffer))
+        inner = re.sub(r'\s*<br>\s*', '<br>', inner)
+        inner = re.sub(r'^(?:\s|<br>)+|(?:\s|<br>)+$', '', inner)
+        # Images go in a paragraph; editors don't reliably keep them inside headings
+        tag = 'p' if '<img ' in inner else self.block
+        self.buffer, self.block = [], 'p'
+        side = next((d for d in reversed(self.divs) if d in ('left', 'right')), None)
+        if self.columns is not None and side:
+            # Blank cells are kept so labels and values stay on the same row
+            if inner or self.in_paragraph:
+                self.columns[side].append(inner)
+        elif re.sub(r'<(?!img\b)[^>]*>', '', inner).strip():
+            self.out.append(f'<{tag}{self.CENTER}>{inner}</{tag}>')
+        self.in_paragraph = False
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag in self.BLOCKS:
+            self._flush()
+            self.block, self.in_paragraph = tag, True
+        elif tag == 'div':
+            self._flush()
+            classes = (attrs.get('class') or '').split()
+            role = ('table' if 'gdtTable' in classes else 'left' if 'gdtLeft' in classes
+                    else 'right' if 'gdtRight' in classes else None)
+            if role == 'table':
+                self.columns = {'left': [], 'right': []}
+            self.divs.append(role)
+        elif tag == 'hr':
+            self._flush()
+            self.out.append('<hr>')
+        elif tag == 'br':
+            self.buffer.append('<br>')
+        elif tag == 'img':
+            src = attrs.get('data-src') or attrs.get('src') or ''
+            if src.startswith('//'):
+                src = 'https:' + src
+            if src:
+                width = attrs.get('width') or ''
+                size = f' width="{width}"' if width.isdigit() else ''
+                self.buffer.append(f'<img src="{html_module.escape(src)}" '
+                                   f'alt="{html_module.escape(attrs.get("alt") or "")}"{size}>')
+        elif tag == 'a' and attrs.get('href'):
+            self.buffer.append(f'<a href="{html_module.escape(attrs["href"])}">')
+            self.inline.append((tag, '</a>'))
+        elif tag in self.INLINE:
+            self.buffer.append(f'<{self.INLINE[tag]}>')
+            self.inline.append((tag, f'</{self.INLINE[tag]}>'))
+        elif tag == 'span':
+            # Injury status tags were coloured by the forum's old stylesheet
+            alert = 'gdtAlert' in (attrs.get('class') or '').split()
+            if alert:
+                self.buffer.append('<strong>')
+            self.inline.append((tag, '</strong>' if alert else ''))
+
+    def handle_endtag(self, tag):
+        if tag in self.BLOCKS:
+            self._flush()
+        elif tag == 'div':
+            self._flush()
+            if self.divs and self.divs.pop() == 'table' and self.columns is not None:
+                self._emit_table()
+        elif any(source == tag for source, _ in self.inline):
+            while True:
+                source, closing = self.inline.pop()
+                self.buffer.append(closing)
+                if source == tag:
+                    break
+
+    def handle_data(self, data):
+        self.buffer.append(html_module.escape(data, quote=False))
+
+    def _emit_table(self):
+        left, right = self.columns['left'], self.columns['right']
+        self.columns = None
+        size = max(len(left), len(right))
+        left += [''] * (size - len(left))
+        right += [''] * (size - len(right))
+        rows = [f'<tr><td><p>{a}</p></td><td><p>{b}</p></td></tr>' for a, b in zip(left, right)]
+        if rows:
+            self.out.append('<table><tbody>\n' + '\n'.join(rows) + '\n</tbody></table>')
+
+    def result(self):
+        self.close()
+        self._flush()
+        return '\n'.join(self.out) + '\n'
+
+
+def to_forum_html(filled_template):
+    """Convert a filled-in template to HTML that can be pasted into the IPS 5 editor."""
+    converter = _ForumConverter()
+    converter.feed(filled_template)
+    return converter.result()
+
+
+def forum_page(forum_html):
+    """Wrap forum HTML in a page: open it in a browser, select all, copy, paste into the forum."""
+    return ('<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8"><title>Game Day Thread</title></head>\n'
+            f'<body>\n{forum_html}</body>\n</html>\n')
+
+
+# ---------------------------------------------------------------------------
 # Command line
 # ---------------------------------------------------------------------------
 
@@ -1581,8 +1716,17 @@ def main():
     except OSError as e:
         fail(f"Could not write output {output_path}: {e}")
 
+    # The template keeps its data-gdt tags so it can be reused; the forum gets its own file
+    forum_path = os.path.splitext(output_path)[0] + "_forum.html"
+    try:
+        with open(forum_path, 'w', encoding='utf-8') as f:
+            f.write(forum_page(to_forum_html(updated)))
+    except OSError as e:
+        fail(f"Could not write forum page {forum_path}: {e}")
+
     log.info("")
     log.info("Successfully updated: %s", output_path)
+    log.info("To post: open %s in a browser, select all, copy, and paste into the forum editor", forum_path)
     if notes:
         log.info("")
         log.info("Things to double-check:")
